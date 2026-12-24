@@ -1,0 +1,48 @@
+name: Copy tested Bicep OCI preview
+on:
+  push:
+    branches: [release/bicep-oci-copy]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # GitHub requires push access to read draft releases.
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify staged OCI archive and its manifest
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo=cloudlabworks/bicep-ext-cloudlabworks
+          tag=v0.1.0-alpha.1
+          asset=931649442
+          gh api "repos/$repo/releases/495485131" | jq -e --argjson id "$asset" '.draft and .tag_name=="v0.1.0-alpha.1" and any(.assets[]; .id==$id and .name=="clw-bicep-oci-v0.1.0-alpha.1.tar.gz")'
+          gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$asset" > layout.tar.gz
+          gh release download v1.5.0 -R oras-project/oras -p oras_1.5.0_linux_amd64.tar.gz
+          printf '%s\n' '6b6c98c1920448cb5a622bb4128e87579f068ed202e0f59f4c451d96d2c8a93e  layout.tar.gz' 'a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6  oras_1.5.0_linux_amd64.tar.gz' | sha256sum -c -
+          mkdir layout
+          tar -xzf layout.tar.gz -C layout
+          tar -xzf oras_1.5.0_linux_amd64.tar.gz oras
+          ./oras manifest fetch --oci-layout "layout:$tag" > manifest.json
+          printf '%s\n' 'b816eaf39f0beda30da4a7ec400a5203c2c2d359d0873a0fbb4337ca242e7437  manifest.json' | sha256sum -c -
+      - name: Copy the exact OCI package to GHCR
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap './oras logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          target=ghcr.io/cloudlabworks/bicep-ext-cloudlabworks:v0.1.0-alpha.1
+          printf '%s' "$GH_TOKEN" | ./oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if ./oras manifest fetch "$target" >/dev/null 2>&1; then
+            echo 'Refusing to overwrite an existing package tag.'
+            exit 1
+          fi
+          ./oras copy --from-oci-layout layout:v0.1.0-alpha.1 "$target"
+          ./oras manifest fetch "$target" > published.json
+          cmp manifest.json published.json
