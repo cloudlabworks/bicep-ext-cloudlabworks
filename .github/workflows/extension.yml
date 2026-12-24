@@ -19,6 +19,8 @@ jobs:
         with:
           dotnet-version: '10.0.405'
       - name: Build native extension and verify lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
