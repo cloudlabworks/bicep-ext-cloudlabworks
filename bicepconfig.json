@@ -1,0 +1,5 @@
+{
+  "experimentalFeaturesEnabled": { "localDeploy": true },
+  "extensions": { "cloudlabworks": "./bin/cloudlabworks-extension" },
+  "implicitExtensions": []
+}
