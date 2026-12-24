@@ -10,4 +10,15 @@ bicep publish-extension --bin-osx-arm64 ./bin/smoke/bicep-ext-cloudlabworks --ta
 bicep local-deploy main.bicepparam --format Json
 ```
 
-The example uses a local artifact. The extension is not yet published to an Azure Container Registry. The upstream local deploy and extension commands are experimental.
+## Download the tested preview
+
+On macOS ARM64, download `cloudlabworks-extension-osx-arm64` and `SHA256SUMS` from [v0.1.0-alpha.1](https://github.com/cloudlabworks/bicep-ext-cloudlabworks/releases/tag/v0.1.0-alpha.1). From this checkout, with both files in its root:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+mkdir -p bin
+cp cloudlabworks-extension-osx-arm64 bin/cloudlabworks-extension
+bicep local-deploy main.bicepparam --format Json
+```
+
+This preview was verified with Bicep CLI 0.50.24 and a live AWS onboarding lookup. [GHCR](https://github.com/cloudlabworks/bicep-ext-cloudlabworks/pkgs/container/bicep-ext-cloudlabworks) also serves the native OCI artifact, but direct `br:` restore from GHCR failed in stock Bicep. Use the downloaded local file above. No Azure login is required for the lookup. The upstream local deploy and extension commands are experimental.
