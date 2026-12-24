@@ -33,7 +33,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           dotnet publish -c Release -r osx-arm64 -o bin/smoke
           "$RUNNER_TEMP/bicep-osx-arm64" publish-extension --bin-osx-arm64 ./bin/smoke/bicep-ext-cloudlabworks --target ./bin/cloudlabworks-extension
-          "$RUNNER_TEMP/bicep-osx-arm64" local-deploy main.bicepparam --format Json | tee "$RUNNER_TEMP/local-result.json"
+          python3 scripts/wide-console.py "$RUNNER_TEMP/bicep-osx-arm64" local-deploy main.bicepparam --format Json | tee "$RUNNER_TEMP/local-result.json"
           jq -e '[..|objects|select(.cloud?=="aws" and .role?=="onboarding-user" and .count?==4)] | length>0' "$RUNNER_TEMP/local-result.json"
           mkdir "$RUNNER_TEMP/extension"
           cd "$RUNNER_TEMP/extension"
