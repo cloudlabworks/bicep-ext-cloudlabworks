@@ -1,0 +1,60 @@
+name: Native Bicep extension
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build native extension and verify lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          gh release download v0.50.24 -R Azure/bicep -p bicep-osx-arm64
+          gh release download v1.5.0 -R oras-project/oras -p oras_1.5.0_darwin_arm64.tar.gz
+          printf '%s\n' '73ad379452de172d53c552efd2c5352bd544fe375c03c4d76e38729646e4cd71  bicep-osx-arm64' 'a863b01fcd45366c9eb203a4a3665675d23201ea50c86c180cfcd66c25d00360  oras_1.5.0_darwin_arm64.tar.gz' | shasum -a 256 -c -
+          chmod +x bicep-osx-arm64
+          tar -xzf oras_1.5.0_darwin_arm64.tar.gz oras
+          cd "$GITHUB_WORKSPACE"
+          dotnet publish -c Release -r osx-arm64 -o bin/smoke
+          "$RUNNER_TEMP/bicep-osx-arm64" publish-extension --bin-osx-arm64 ./bin/smoke/bicep-ext-cloudlabworks --target ./bin/cloudlabworks-extension
+          python3 scripts/wide-console.py "$RUNNER_TEMP/bicep-osx-arm64" local-deploy main.bicepparam --format Json | tee "$RUNNER_TEMP/local-result.json"
+          jq -e '[..|objects|select(.cloud?=="aws" and .role?=="onboarding-user" and .count?==4)] | length>0' "$RUNNER_TEMP/local-result.json"
+          mkdir "$RUNNER_TEMP/extension"
+          cd "$RUNNER_TEMP/extension"
+          tar -xzf "$GITHUB_WORKSPACE/bin/cloudlabworks-extension" types.tgz osx-arm64.bin
+          printf '%s' '{"localDeployEnabled":true,"supportedArchitectures":["osx-arm64"]}' > config.json
+      - name: Publish experimental OCI package
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/extension"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          oras="$RUNNER_TEMP/oras"
+          target=ghcr.io/cloudlabworks/bicep-ext-cloudlabworks:v0.1.0-alpha.1
+          printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap '"$oras" logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          if "$oras" manifest fetch "$target" >/dev/null 2>&1; then
+            echo 'Refusing to overwrite an existing package tag.'
+            exit 1
+          fi
+          mt=application/vnd.ms.bicep.provider
+          "$oras" push "$target" --artifact-type "$mt.artifact" --config "config.json:$mt.config.v1+json" --annotation 'bicep.serialization.format=v1' --annotation "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" "types.tgz:$mt.layer.v1.tar+gzip" "osx-arm64.bin:$mt.layer.v1.osx-arm64.binary"
+          "$oras" manifest fetch "$target" | jq -e --arg mt "$mt" '.artifactType==$mt+".artifact" and .config.mediaType==$mt+".config.v1+json" and (.layers|length==2)'
